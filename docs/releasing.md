@@ -56,3 +56,12 @@ each archive in a separate clean environment. Review this job before
 announcing the release. If it fails after upload, inspect the published
 files and original digests first. PyPI files cannot be replaced under
 the same name.
+
+## README links on PyPI
+
+Keep links to repository files relative in `README.md`. The pinned
+Hatch metadata hook resolves inline links against the GitHub `main`
+branch for the wheel and source archive descriptions. It preserves
+fragments, external URLs and images. Use absolute image URLs that
+work on PyPI. Package validation renders both descriptions, compares
+them with the source README and checks local files and heading anchors.

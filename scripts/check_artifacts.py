@@ -1,21 +1,47 @@
 """Check both reproducible archives against the Scheduler package contract."""
 
 import hashlib
+import re
 import sys
 import tarfile
 import tomllib
 import zipfile
 from email.parser import BytesParser
 from pathlib import Path
+from urllib.parse import unquote, urljoin, urlsplit
 
 from packaging.requirements import Requirement
+from readme_renderer.markdown import render
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "https://github.com/toolframe/toolframe-scheduler"
 
 
+def check_description(description, root=ROOT):
+    """Compare PyPI HTML with the original README, resolving only local links."""
+    source = render((root / "README.md").read_text(encoding="utf-8"))
+    assert source, "README did not render"
+
+    def resolve(match):
+        href = match.group()
+        target = urlsplit(href)
+        if target.scheme or target.netloc or not target.path:
+            return href
+        path = (root / unquote(target.path)).resolve()
+        assert path.is_relative_to(root) and path.is_file(), href
+        if target.fragment:
+            page = render(path.read_text(encoding="utf-8"))
+            assert f'id="user-content-{unquote(target.fragment)}"' in page, href
+        return urljoin(f"{REPOSITORY}/blob/main/", href)
+
+    expected = re.sub(r'(?<=href=")[^"]+', resolve, source)
+    assert render(description) == expected, "Unexpected PyPI README content or links"
+
+
 def check_metadata(data, project):
     metadata = BytesParser().parsebytes(data)
+    assert metadata["Description-Content-Type"] == "text/markdown"
+    check_description(metadata.get_payload(decode=True).decode("utf-8"))
     assert metadata["Name"] == project["name"] == "toolframe-scheduler"
     assert metadata["Version"] == project["version"]
     assert metadata["Requires-Python"] == project["requires-python"]

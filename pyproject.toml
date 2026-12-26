@@ -1,12 +1,12 @@
 [build-system]
-requires = ["hatchling==1.33.0"]
+requires = ["hatchling==1.33.0", "hatch-fancy-pypi-readme==25.1.0"]
 build-backend = "hatchling.build"
 
 [project]
 name = "toolframe-scheduler"
 version = "0.1.0"
 description = "Persistent interval and local calendar schedules for Toolframe plugins"
-readme = "README.md"
+dynamic = ["readme"]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "byfb", email = "62798989+byfb@users.noreply.github.com" }]
@@ -32,11 +32,22 @@ dev = [
     { include-group = "standalone" },
     "toolframe-jobs==0.2.1",
     "packaging>=26,<27",
+    "readme-renderer[md]==46.0",
     "ruff==0.17.8",
 ]
 
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+# Resolve repository links for PyPI while leaving images, URLs and anchors alone.
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?<!!)(\[[^\]\n]*\]\()(?!(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#?]|\.\./))(?:\./)?(?=[^\s)])'
+replacement = '\1https://github.com/toolframe/toolframe-scheduler/blob/main/'
+
 [tool.hatch.build.targets.sdist]
 only-include = [
+    "README.md",
     "src/toolframe_scheduler",
     "docs/contract.md",
     "docs/timing.md",
