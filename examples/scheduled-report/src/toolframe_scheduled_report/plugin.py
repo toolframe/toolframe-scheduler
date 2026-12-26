@@ -22,7 +22,14 @@ KEY = {
 
 JOB = {
     "type": "object",
-    "properties": {"job_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}},
+    "properties": {
+        "job_id": {
+            "type": "string",
+            "minLength": 32,
+            "maxLength": 32,
+            "not": {"pattern": "[^0-9a-f]"},
+        }
+    },
     "required": ["job_id"],
     "additionalProperties": False,
 }

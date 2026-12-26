@@ -317,3 +317,52 @@ async def test_february_weekday_registration_and_catch_up(call, clock):
         assert claim["scheduled_at"] == midnight(day)
     assert await call("claim", key="monday") is None
     assert (await call("get", key="monday"))["next_at"] == midnight(23)
+
+
+@pytest.mark.parametrize(
+    "method", ["register", "get", "pause", "resume", "trigger", "claim", "history"]
+)
+async def test_every_key_input_rejects_a_final_newline_before_storage(
+    call, scheduler, method
+):
+    options = {"interval_seconds": 60} if method == "register" else {}
+    with pytest.raises(PluginError) as raised:
+        await call(method, key="report\n", **options)
+    assert raised.value.code == "scheduler_validation"
+    assert scheduler.context.peer.calls == []
+
+
+@pytest.mark.parametrize("key", ["a", "report-2026", "k" + "0" * 63])
+async def test_entire_valid_key_is_preserved(call, key):
+    schedule = await call("register", key=key, interval_seconds=60)
+    assert schedule["key"] == key and await call("get", key=key) == schedule
+    assert (await call("pause", key=key))["paused"]
+    assert await call("resume", key=key) == schedule
+    event = await call("trigger", key=key)
+    assert (await call("claim", key=key))["id"] == event["id"]
+    assert (await call("history", key=key))["events"][0]["key"] == key
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["", "1abc", "-abc", "Abc", "a" * 65, "a b", "a\rb", "a\nb", "a\x00", "a\u2028"],
+)
+async def test_invalid_slug_boundaries(call, key):
+    with pytest.raises(PluginError) as raised:
+        await call("register", key=key, interval_seconds=60)
+    assert raised.value.code == "scheduler_validation"
+
+
+@pytest.mark.parametrize("field", ["event_id", "token", "job_id"])
+async def test_finish_rejects_trailing_newlines_in_identifiers(call, scheduler, field):
+    params = {
+        "event_id": "a" * 32,
+        "token": "b" * 32,
+        "status": "enqueued",
+        "job_id": "c" * 32,
+    }
+    params[field] += "\n"
+    with pytest.raises(PluginError) as raised:
+        await call("finish", **params)
+    assert raised.value.code == "scheduler_validation"
+    assert scheduler.context.peer.calls == []

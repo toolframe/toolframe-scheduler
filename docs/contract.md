@@ -70,7 +70,8 @@ code and its choice of write scope. Grant scopes and install plugins accordingly
 
 ## Methods and records
 
-Use a key matching `[a-z][a-z0-9-]{0,63}`. Omit unused optional inputs.
+The entire key must match `[a-z][a-z0-9-]{0,63}`. Keys and identifiers reject
+whitespace, including a trailing newline. Omit unused optional inputs.
 Timestamps are UTC Unix seconds. See [timing and recovery](timing.md).
 
 | Method | Parameters | Result |

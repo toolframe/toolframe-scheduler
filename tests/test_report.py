@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from conftest import admitted
+from jsonschema import Draft202012Validator
 from toolframe_scheduled_report.plugin import NAME, WRITE, plugin
 from toolframe_scheduled_report.service import Reports
 from toolframe_sdk import PluginError, RuntimeContext, call_context
@@ -207,3 +208,10 @@ async def test_jobs_controls_retries_not_schedule_recovery(
     assert job["status"] == status and job["attempts"] == attempts
     assert job["logical_key"] == event["id"] and job["retry_policy"] == policy
     assert await queued.invoke(NAME, "history", {"key": key}) == history
+
+
+def test_job_lookup_requires_the_exact_hex_identifier():
+    validator = Draft202012Validator(plugin.services[NAME].methods["job"].input_schema)
+    assert validator.is_valid({"job_id": "b" * 32})
+    assert not validator.is_valid({"job_id": "b" * 32 + "\n"})
+    assert not validator.is_valid({"job_id": "b" * 31 + "\n"})
