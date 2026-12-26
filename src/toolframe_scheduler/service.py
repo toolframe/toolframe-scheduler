@@ -84,10 +84,11 @@ class _Owner:
                 raise invalid("Choose a business scope declared by the calling plugin.")
         if self.actor is None or self.actor.unrestricted:
             return
+        # Public mode also sets all_business on signed-in read-only callers.
         if (
             self.actor.kind in ("anonymous", "public")
             or not write_scope
-            or not self.actor.allows((write_scope,), self.catalog)
+            or write_scope not in self.actor.scopes
         ):
             raise PluginError("forbidden", "Schedule writes require authorization.")
 

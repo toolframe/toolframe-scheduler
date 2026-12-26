@@ -16,9 +16,13 @@ toolframe --home "$APP" plugin status scheduled-report --check
 ```
 
 The example registers `report` on its first admitted background poll. Use
-Core's loopback local control on the default port for these requests. With
-protected access use a signed-in session and `scheduled-report.read` or
-`scheduled-report.write` as appropriate. No anonymous writes are allowed.
+Core's loopback local control on the default port for these requests. For
+protected reads, grant `scheduled-report.read`. For visitor writes, sign in
+with a credential that explicitly lists `scheduled-report.write`. Both
+public and protected modes require this scope to trigger, pause or resume.
+Core can also set **All business scopes** for signed-in readers in public
+mode, so that flag alone cannot authorize these writes. The example checks
+this before calling any provider. Anonymous visitors cannot write.
 
 ```sh
 base=http://127.0.0.1:9876/_toolframe/v1/services/scheduled-report/scheduled-report.reports

@@ -63,10 +63,17 @@ mutating entrance. Never forward arbitrary method names or claims to visitors.
 For visitor writes, pass the consumer's declared business scope as
 `write_scope` at registration. Validate ownership against Core's scope catalog,
 persist the choice and check the admitted principal on every visitor mutation.
-Anonymous and public principals cannot write, even in public mode. Omitting
-the scope restricts writes to owner tasks, local control and operators.
-Only those callers can `claim` or `finish`. A consumer controls its own business
-code and its choice of write scope. Grant scopes and install plugins accordingly.
+Both the consumer entrance and the provider must require the exact scope in
+`principal.scopes`, such as `reports.run`. Anonymous and public principals
+cannot write. Require an explicit grant in both protected and public modes.
+Core can set `all_business` on a signed-in reader in public mode. Plugins
+cannot distinguish that effective permission from a dynamic grant, so
+`all_business` alone never authorizes schedule writes.
+
+Omitting the scope restricts writes to owner tasks, local control and
+operators. Only those callers can `claim` or `finish`. A consumer controls
+its own business code and its choice of write scope. Grant scopes and install
+plugins accordingly.
 
 ## Methods and records
 

@@ -155,8 +155,10 @@ class Reports(Plugin):
             actor = Principal.model_validate(
                 info.get("principal") or {"kind": "anonymous"}
             )
-            if actor.kind in ("public", "anonymous") or not actor.allows(
-                spec.required_scopes, info.get("scope_catalog", {})
+            # Keep the entrance safe with any scheduling provider. Public mode
+            # grants all_business even to signed-in readers.
+            if actor.kind in ("public", "anonymous") or (
+                not actor.unrestricted and WRITE not in actor.scopes
             ):
                 raise PluginError("forbidden", "Report write permission required.")
         if method == "job" and self.context.config.get("jobs_enabled"):

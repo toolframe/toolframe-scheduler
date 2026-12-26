@@ -366,3 +366,70 @@ async def test_finish_rejects_trailing_newlines_in_identifiers(call, scheduler, 
         await call("finish", **params)
     assert raised.value.code == "scheduler_validation"
     assert scheduler.context.peer.calls == []
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [
+        {"kind": "password", "scopes": ["reports.read"], "all_business": True},
+        {"kind": "password", "all_business": True},
+        {"kind": "delegated", "scopes": ["foreign.write"], "all_business": True},
+        {"kind": "anonymous", "scopes": ["reports.run"], "all_business": True},
+        {"kind": "public", "scopes": ["reports.run"], "all_business": True},
+    ],
+)
+async def test_every_mutation_requires_an_explicit_visitor_grant(call, actor):
+    config = {"interval_seconds": 60, "write_scope": "reports.run"}
+    initial = await call("register", key="private", **config)
+    identity = {"principal": actor}
+    for method, args in (
+        ("register", {"key": "new", **config}),
+        ("trigger", {"key": "private"}),
+        ("pause", {"key": "private"}),
+        ("resume", {"key": "private"}),
+        ("claim", {"key": "private"}),
+        ("finish", {"event_id": "a" * 32, "token": "b" * 32, "status": "failed"}),
+    ):
+        with pytest.raises(PluginError) as raised:
+            await call(method, identity=identity, **args)
+        assert raised.value.code == "forbidden"
+    assert await call("get", key="private") == initial
+    assert await call("history", key="private") == {"events": []}
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [
+        None,
+        {"kind": "local"},
+        {"kind": "operator"},
+        {"kind": "password", "scopes": ["reports.run"], "all_business": True},
+        {"kind": "delegated", "scopes": ["reports.run"]},
+    ],
+)
+async def test_declared_scope_and_trusted_roots_allow_mutation(call, actor):
+    request = {"identity": {"principal": actor}, "key": "one"}
+    initial = await call(
+        "register", **request, interval_seconds=60, write_scope="reports.run"
+    )
+    assert (await call("pause", **request))["paused"]
+    assert await call("resume", **request) == initial
+    assert (await call("trigger", **request))["source"] == "reports"
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        {"principal": {"kind": "operator"}},
+        {"owner": "reports"},
+        {"application_id": "app"},
+        {"write_scope": "reports.read"},
+    ],
+)
+async def test_trigger_never_accepts_caller_supplied_authority(call, forged):
+    await call("register", key="locked", interval_seconds=60, write_scope="reports.run")
+    reader = {"kind": "password", "scopes": ["reports.read"], "all_business": True}
+    with pytest.raises(PluginError) as raised:
+        await call("trigger", key="locked", identity={"principal": reader}, **forged)
+    assert raised.value.code == "scheduler_validation"
+    assert await call("history", key="locked") == {"events": []}

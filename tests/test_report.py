@@ -215,3 +215,41 @@ def test_job_lookup_requires_the_exact_hex_identifier():
     assert validator.is_valid({"job_id": "b" * 32})
     assert not validator.is_valid({"job_id": "b" * 32 + "\n"})
     assert not validator.is_valid({"job_id": "b" * 31 + "\n"})
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [
+        {"kind": "password", "scopes": ["scheduled-report.read"], "all_business": True},
+        {"kind": "user", "all_business": True},
+        {"kind": "anonymous", "scopes": [WRITE], "all_business": True},
+    ],
+)
+async def test_report_denies_implicit_grants_before_contacting_any_provider(
+    reports, actor
+):
+    catalog = {WRITE: {"category": "business", "owner": plugin.id}}
+    with admitted(principal=actor, scope_catalog=catalog):
+        for method in ("trigger", "pause", "resume"):
+            with pytest.raises(PluginError) as raised:
+                await reports.invoke(
+                    NAME, method, {"key": "report", "principal": {"kind": "operator"}}
+                )
+            assert raised.value.code == "forbidden"
+    assert reports.context.peer.requests == []
+
+
+@pytest.mark.parametrize(
+    "actor",
+    [
+        {"kind": "local"},
+        {"kind": "operator"},
+        {"kind": "password", "scopes": [WRITE], "all_business": True},
+    ],
+)
+async def test_report_accepts_explicit_writes_and_local_authority(reports, actor):
+    with admitted():
+        await reports._poll()
+    with admitted(principal=actor):
+        event = await reports.invoke(NAME, "trigger", {"key": "report"})
+        assert event["kind"] == "manual" and event["source"] == plugin.id
