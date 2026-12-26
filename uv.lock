@@ -367,10 +367,16 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "packaging" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
     { name = "toolframe-jobs" },
+    { name = "toolframe-sql-sqlite" },
+]
+standalone = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
     { name = "toolframe-sql-sqlite" },
 ]
 
@@ -384,10 +390,16 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "packaging", specifier = ">=26,<27" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "pytest-asyncio", specifier = ">=1,<2" },
-    { name = "ruff", specifier = ">=0.12,<1" },
+    { name = "ruff", specifier = "==0.17.8" },
     { name = "toolframe-jobs", specifier = "==0.2.1" },
+    { name = "toolframe-sql-sqlite", specifier = "==0.4.2" },
+]
+standalone = [
+    { name = "pytest", specifier = ">=8,<10" },
+    { name = "pytest-asyncio", specifier = ">=1,<2" },
     { name = "toolframe-sql-sqlite", specifier = "==0.4.2" },
 ]
 

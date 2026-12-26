@@ -39,3 +39,19 @@ prek run --all-files
 The hooks leave files unchanged. Quality checks the actual source branch
 and runs the Ruff hooks on tracked Python files. On pull requests it also
 checks commits and the title, including after a title edit.
+
+## Package validation
+
+Run the same check as `validate (ubuntu-24.04)` with uv 0.12.8 and
+Python 3.14.7. Choose a new output directory each time.
+
+```sh
+bash scripts/validate.sh build/validated
+```
+
+CI repeats the build, compares both archives byte for byte and checks
+the package metadata and bundled SQL and JSON files. It installs the
+wheel and source archive separately. The test runs use the installed
+report example, with and without Jobs, and cover SQLite persistence,
+visitor permissions, handoff and recovery. Only the Scheduler wheel and
+source archive are copied to the output directory.
