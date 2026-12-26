@@ -1,0 +1,17 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "toolframe-scheduled-report"
+version = "0.1.0"
+description = "An installable owner of periodic Toolframe report schedules"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = ["toolframe-sdk>=0.4.3,<1"]
+
+[project.entry-points."toolframe.plugins"]
+scheduled-report = "toolframe_scheduled_report.plugin:plugin"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toolframe_scheduled_report"]

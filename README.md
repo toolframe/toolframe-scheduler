@@ -16,6 +16,9 @@ toolframe --home "$APP" plugin add "wheel:$PWD/dist/toolframe_scheduler-0.1.0-py
 toolframe --home "$APP" plugin status scheduler --check
 ```
 
+Try the [installable report example](examples/scheduled-report/README.md) to
+trigger work, inspect history and pause or resume a schedule.
+
 Declare the [scheduler.schedules v1 dependency](docs/contract.md) in your
 consumer. Any compatible implementation can provide it. No Python import of
 Scheduler, Jobs, Dashboard or MCP is needed in the consumer.
