@@ -1,0 +1,7 @@
+tests/
+examples/
+scripts/
+.local/
+.issues/
+build/
+dist/
