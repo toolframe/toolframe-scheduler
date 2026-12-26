@@ -19,6 +19,9 @@ class Reports(Plugin):
         self.timer = None
         self.task = None
         self.registered = False
+        self.keys = ["report"]
+        if self.context.config.get("jobs_enabled"):
+            self.keys.extend(("queued", "safe"))
 
     async def activate(self):
         self.running = True
@@ -56,20 +59,27 @@ class Reports(Plugin):
     async def _poll(self):
         try:
             if not self.registered:
-                await self.context.call(
-                    "schedules",
-                    "register",
-                    {
-                        "key": "report",
-                        "interval_seconds": 10800,
-                        "misfire": "latest",
-                        "write_scope": WRITE,
-                    },
-                )
+                for key in self.keys:
+                    await self.context.call(
+                        "schedules",
+                        "register",
+                        {
+                            "key": key,
+                            "interval_seconds": 10800,
+                            "delivery": "direct" if key == "report" else "jobs",
+                            "misfire": "latest",
+                            "write_scope": WRITE,
+                        },
+                    )
                 self.registered = True
-            event = await self.context.call("schedules", "claim", {"key": "report"})
-            if event:
-                await self._direct(event)
+            for key in self.keys:
+                event = await self.context.call("schedules", "claim", {"key": key})
+                if event and key == "report":
+                    await self._direct(event)
+                elif event:
+                    await self._enqueue(event)
+            if self.context.config.get("jobs_enabled"):
+                await self._work_one()
         except (PluginError, TimeoutError) as error:
             # Leave an uncertain lease for the provider's delivery policy.
             self.log.warning(
@@ -86,6 +96,56 @@ class Reports(Plugin):
             result.update(status="failed", detail="Report time is invalid.")
         await self.context.call("schedules", "finish", result)
 
+    async def _enqueue(self, event):
+        # A recovered claim has a new token. Keep it out of the Jobs input.
+        safe = event["key"] == "safe"
+        finish = {"event_id": event["id"], "token": event["token"]}
+        try:
+            job = await self.context.call(
+                "jobs",
+                "enqueue",
+                {
+                    "logical_key": event["id"],
+                    "handler": "render_report",
+                    "payload": {"scheduled_at": event["scheduled_at"]},
+                    "retry_policy": "safe" if safe else "never",
+                    "max_retries": 1 if safe else 0,
+                    "retry_delay": 0.2,
+                },
+            )
+        except PluginError as error:
+            if error.code not in ("jobs_idempotency_conflict", "jobs_validation"):
+                raise
+            finish.update(status="failed", detail=error.code)
+        else:
+            finish.update(status="enqueued", job_id=job["id"])
+        await self.context.call("schedules", "finish", finish)
+
+    async def _work_one(self):
+        job = await self.context.call(
+            "jobs",
+            "claim",
+            {
+                "handlers": ["render_report"],
+                "worker_id": self.context.generation,
+            },
+        )
+        if not job:
+            return
+        fence = {"job_id": job["id"], "attempt_token": job["attempt_token"]}
+        if self.context.config.get("fail_first") and job["attempts"] == 1:
+            await self.context.call(
+                "jobs",
+                "fail",
+                {
+                    **fence,
+                    "error": "Demonstration failure on the first attempt.",
+                },
+            )
+            return
+        report = render_report(job["payload"]["scheduled_at"])
+        await self.context.call("jobs", "complete", {**fence, "result": report})
+
     async def invoke(self, service, method, params):
         if service != NAME or method not in plugin.services[NAME].methods:
             raise PluginError("method_not_found", "Unknown report method.")
@@ -99,4 +159,10 @@ class Reports(Plugin):
                 spec.required_scopes, info.get("scope_catalog", {})
             ):
                 raise PluginError("forbidden", "Report write permission required.")
+        if method == "job" and self.context.config.get("jobs_enabled"):
+            return await self.context.call(
+                "jobs", "get_owned", {"job_id": params["job_id"]}
+            )
+        if params.get("key") not in self.keys:
+            raise PluginError("report_unavailable", "Enable Jobs for queued reports.")
         return await self.context.call("schedules", method, {"key": params["key"]})

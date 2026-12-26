@@ -14,8 +14,16 @@ READ = "scheduled-report.read"
 WRITE = "scheduled-report.write"
 KEY = {
     "type": "object",
-    "properties": {"key": {"const": "report"}},
+    "properties": {"key": {"enum": ["report", "queued", "safe"]}},
     "required": ["key"],
+    "additionalProperties": False,
+}
+
+
+JOB = {
+    "type": "object",
+    "properties": {"job_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"}},
+    "required": ["job_id"],
     "additionalProperties": False,
 }
 
@@ -39,12 +47,24 @@ plugin = PluginDefinition(
             WRITE: ScopeSpec(title="Trigger, pause and resume report schedules"),
         }
     ),
-    requires={"schedules": Requirement(service="scheduler.schedules", version=1)},
+    config_schema={
+        "type": "object",
+        "properties": {
+            "jobs_enabled": {"type": "boolean", "default": False},
+            "fail_first": {"type": "boolean", "default": False},
+        },
+        "additionalProperties": False,
+    },
+    requires={
+        "schedules": Requirement(service="scheduler.schedules", version=1),
+        "jobs": Requirement(service="jobs.queue", version=1, optional=True),
+    },
     services={
         NAME: ServiceSpec(
             methods={
                 "get": endpoint(read_only=True),
                 "history": endpoint(read_only=True),
+                "job": endpoint(read_only=True, schema=JOB),
                 "trigger": endpoint(),
                 "pause": endpoint(),
                 "resume": endpoint(),

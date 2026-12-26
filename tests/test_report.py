@@ -112,3 +112,98 @@ async def test_only_scoped_business_methods_and_no_anonymous_writes(reports):
             assert raised.value.code == "forbidden"
     with admitted(principal={"kind": "operator"}), pytest.raises(PluginError):
         await reports.invoke(NAME, "claim", {"key": "report"})
+
+
+class JobsPeer(Peer):
+    """Exercise handoff to the released queue under the report owner's identity."""
+
+    def __init__(self, call, jobs):
+        super().__init__(call)
+        self.jobs = jobs
+        self.lost_ack = False
+        self.enqueues = []
+
+    async def request(self, operation, params, *, timeout=None):
+        if params.get("alias") != "jobs":
+            return await super().request(operation, params, timeout=timeout)
+        assert operation == "service.call"
+        with admitted(owner=plugin.id):
+            result = await self.jobs.invoke(
+                "jobs.queue", params["method"], params["params"]
+            )
+            if params["method"] == "enqueue":
+                self.enqueues.append((params["params"], result["id"]))
+                if self.lost_ack:
+                    self.lost_ack = False
+                    raise PluginError("response_lost", "Queue reply lost after commit")
+            return result
+
+
+@pytest.fixture
+async def queued(call, store):
+    from conftest import Storage
+    from toolframe_jobs.plugin import plugin as queue
+    from toolframe_jobs.service import Jobs
+
+    sql = Storage(store, queue)
+    await sql.initialize()
+    consumer = Reports(
+        RuntimeContext(
+            JobsPeer(call, Jobs(sql.context())),
+            plugin_id=plugin.id,
+            generation="two",
+            config={"jobs_enabled": True},
+        )
+    )
+    with admitted():
+        await consumer._poll()
+        yield consumer
+    await consumer.dispose()
+
+
+async def manual(consumer, key):
+    with admitted(principal={"kind": "password", "scopes": [WRITE]}):
+        return await consumer.invoke(NAME, "trigger", {"key": key})
+
+
+async def test_lost_enqueue_reply_recovers_one_retained_job(queued, clock):
+    assert plugin.requires["jobs"].optional
+    peer = queued.context.peer
+    peer.lost_ack = True
+    pending = await manual(queued, "queued")
+    await queued._poll()
+    assert len(peer.enqueues) == 1
+    first = peer.enqueues[0]
+    assert first[0]["logical_key"] == pending["id"]
+    clock.now += 31
+    await queued._poll()
+    assert peer.enqueues == [first, first]
+    events = (await queued.invoke(NAME, "history", {"key": "queued"}))["events"]
+    assert len(events) == 1 and events[0]["job_id"] == first[1]
+    job = await queued.invoke(NAME, "job", {"job_id": first[1]})
+    assert job["source"] == plugin.id and job["status"] == "succeeded"
+    assert job["attempts"] == 1 and "attempt_token" not in job
+    with admitted(owner=plugin.id):
+        owned = await peer.jobs.invoke("jobs.queue", "list_owned", {})
+    assert owned["count"] == 1
+
+
+@pytest.mark.parametrize(
+    "key,policy,status,attempts",
+    [("queued", "never", "failed", 1), ("safe", "safe", "succeeded", 2)],
+)
+async def test_jobs_controls_retries_not_schedule_recovery(
+    queued, key, policy, status, attempts
+):
+    queued.context.config["fail_first"] = True
+    pending = await manual(queued, key)
+    await queued._poll()
+    history = await queued.invoke(NAME, "history", {"key": key})
+    (event,) = history["events"]
+    assert event["id"] == pending["id"] and event["status"] == "enqueued"
+    await asyncio.sleep(0.25)
+    await queued._poll()
+    job = await queued.invoke(NAME, "job", {"job_id": event["job_id"]})
+    assert job["status"] == status and job["attempts"] == attempts
+    assert job["logical_key"] == event["id"] and job["retry_policy"] == policy
+    assert await queued.invoke(NAME, "history", {"key": key}) == history

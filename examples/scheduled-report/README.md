@@ -37,3 +37,50 @@ uses a timer between finite SDK tasks. The owner generates the report from
 the scheduled time, then records the outcome. The latest missed period is
 selected after downtime. An unacknowledged direct operation becomes `unknown`.
 Check its effects before issuing another manual request.
+
+## Optional Jobs handoff
+
+Install Jobs in the application. The report plugin uses its optional
+`jobs.queue` v1 service directly. The Python packages remain independent.
+
+```sh
+toolframe --home "$APP" plugin add 'pypi:toolframe-jobs==0.2.1' --enable
+```
+
+Add these settings under this plugin in the application's `toolframe.toml`.
+The demonstration failure is optional. It applies to queued reports only.
+
+```toml
+[plugins.scheduled-report.config]
+jobs_enabled = true
+fail_first = true
+```
+
+Review `toolframe --home "$APP" plan`, then run
+`toolframe --home "$APP" apply --plan-id PLAN_ID` with the reviewed ID.
+The owner now polls two additional three-hour schedules.
+
+```sh
+curl -fsS "$base/trigger" --json '{"key":"queued"}'
+curl -fsS "$base/trigger" --json '{"key":"safe"}'
+curl -fsS "$base/history" --json '{"key":"queued"}'
+curl -fsS "$base/history" --json '{"key":"safe"}'
+```
+
+Wait for each event to reach `enqueued`. Use each returned `job_id` to read
+the owner's job. Replace the placeholder in this request.
+
+```sh
+curl -fsS "$base/job" --json '{"job_id":"JOB_ID"}'
+```
+
+| Key | Jobs policy | Expected outcome with `fail_first` enabled |
+| --- | --- | --- |
+| `queued` | `never` | `failed`, one attempt |
+| `safe` | `safe`, one retry | `succeeded`, two attempts |
+
+The report is a pure function of its scheduled time. Only opt into retries for
+work that can safely repeat. The consumer uses the stable event ID as the
+Jobs logical key, so an unconfirmed handoff can be repeated while the original
+job is retained. The event stays `enqueued` through job retries. See
+[delivery rules](../../docs/contract.md#delivery) for recovery limits.
