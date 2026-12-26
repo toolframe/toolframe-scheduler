@@ -5,19 +5,28 @@ The business plugin uses only the SDK and the `scheduler.schedules` v1 service.
 
 ## Install and run
 
-Start with a running local Core 0.9.1 application with SQLite and a compatible
-scheduler. For the bundled provider, follow the [installation steps](../../README.md).
-From this example directory, set `APP` to the application home and use Python 3.14.
+Follow the [Scheduler quick start](../../README.md#quick-start) to run
+Toolframe Core 0.10.0 with SQLite 0.4.2 and Scheduler 0.1.0. Keep the
+server running. The example uses Python 3.14 and SDK 0.4.4.
+
+Build the report plugin from a checkout of this repository. The commands
+below start in the directory containing both `reports-app` and the
+`toolframe-scheduler` checkout. Adjust the paths if you used other locations.
 
 ```sh
-uv build --wheel
-toolframe --home "$APP" plugin add "wheel:$PWD/dist/toolframe_scheduled_report-0.1.0-py3-none-any.whl" --enable
+APP="$PWD/reports-app"
+cd toolframe-scheduler/examples/scheduled-report
+uv build --python 3.14 --wheel
+toolframe --home "$APP" plugin add --enable \
+  "wheel:$PWD/dist/toolframe_scheduled_report-0.1.0-py3-none-any.whl"
 toolframe --home "$APP" plugin status scheduled-report --check
 ```
 
-The example registers `report` on its first admitted background poll. Use
-Core's loopback local control on the default port for these requests. For
-protected reads, grant `scheduled-report.read`. For visitor writes, sign in
+The example registers `report` on its first background poll. The requests
+below use Core's loopback local control on the default port. If you chose
+a different port, update `base` accordingly.
+
+For protected reads, grant `scheduled-report.read`. For visitor writes, sign in
 with a credential that explicitly lists `scheduled-report.write`. Both
 public and protected modes require this scope to trigger, pause or resume.
 Core can also set **All business scopes** for signed-in readers in public
@@ -48,20 +57,25 @@ Install Jobs in the application. The report plugin uses its optional
 `jobs.queue` v1 service directly. The Python packages remain independent.
 
 ```sh
-toolframe --home "$APP" plugin add 'pypi:toolframe-jobs==0.2.1' --enable
+toolframe --home "$APP" plugin add --enable 'pypi:toolframe-jobs==0.2.1'
 ```
 
-Add these settings under this plugin in the application's `toolframe.toml`.
-The demonstration failure is optional. It applies to queued reports only.
+In `$APP/toolframe.toml`, add these keys directly below the existing
+`[plugins.scheduled-report.config]` heading. The optional `fail_first`
+setting simulates one failure for each queued report.
 
 ```toml
-[plugins.scheduled-report.config]
 jobs_enabled = true
 fail_first = true
 ```
 
-Review `toolframe --home "$APP" plan`, then run
-`toolframe --home "$APP" apply --plan-id PLAN_ID` with the reviewed ID.
+Review the plan, then replace `PLAN_ID` with its `result.plan_id` and apply it.
+
+```sh
+toolframe --home "$APP" plan --json
+toolframe --home "$APP" apply --plan-id PLAN_ID
+```
+
 The owner now polls two additional three-hour schedules.
 
 ```sh
