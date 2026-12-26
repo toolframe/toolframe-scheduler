@@ -55,3 +55,6 @@ wheel and source archive separately. The test runs use the installed
 report example, with and without Jobs, and cover SQLite persistence,
 visitor permissions, handoff and recovery. Only the Scheduler wheel and
 source archive are copied to the output directory.
+
+See [Releasing Toolframe Scheduler](docs/releasing.md) for the tag and
+Trusted Publishing checks.
