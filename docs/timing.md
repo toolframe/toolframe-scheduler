@@ -6,8 +6,13 @@ when a poll arrives late. A three-hour interval is 10,800 elapsed seconds.
 
 A cron schedule uses five numeric fields in minute, hour, day of month, month,
 day of week order. Use `*`, lists, ranges and steps. A restricted day of month
-and day of week match with OR. Use an explicit IANA time zone. The first slot
-is strictly after registration. The schedule follows the local clock.
+and day of week match with OR. For example, `0 0 31 2 1` runs on Mondays in
+February, even though February has no 31st. A time matching both fields
+produces one slot. A schedule with no possible match, such as `0 0 31 2 *`,
+is rejected.
+
+Use an explicit IANA time zone. The first slot is strictly after registration.
+The schedule follows the local clock.
 
 - In `America/New_York`, `30 2 * * *` skips March 8, 2026 because 02:30 is
   missing. It resumes March 9 at 06:30 UTC.

@@ -295,3 +295,25 @@ async def test_default_one_second_interval_accepts_late_polls(call, clock):
         claim = await call("claim", key="fast")
         assert claim["scheduled_at"] == initial["next_at"] + i
         assert claim["triggered_at"] == clock.now
+
+
+async def test_february_weekday_registration_and_catch_up(call, clock):
+    def midnight(day):
+        return datetime.fromisoformat(f"2026-02-{day:02d}T00:00Z").timestamp()
+
+    clock.now = midnight(1)
+    schedule = await call(
+        "register",
+        key="monday",
+        cron="0 0 31 2 1",
+        timezone="UTC",
+        misfire="catch_up",
+        catch_up_limit=2,
+    )
+    assert schedule["next_at"] == midnight(2)
+    clock.now = midnight(16) + 1
+    for day in (9, 16):
+        claim = await call("claim", key="monday")
+        assert claim["scheduled_at"] == midnight(day)
+    assert await call("claim", key="monday") is None
+    assert (await call("get", key="monday"))["next_at"] == midnight(23)

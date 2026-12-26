@@ -23,6 +23,17 @@ def _zone(name: str) -> ZoneInfo:
         raise invalid("Use an IANA time zone such as Europe/Paris.") from None
 
 
+def _day_rules(expression: str) -> tuple[str, ...]:
+    minute, hour, day, month, weekday = expression.split()
+    if day == "*" or weekday == "*":
+        return (expression,)
+    # An unreachable month day must not mask a valid weekday in the union.
+    return (
+        f"{minute} {hour} {day} {month} *",
+        f"{minute} {hour} * {month} {weekday}",
+    )
+
+
 @dataclass(frozen=True)
 class Timing:
     interval_seconds: int | None = None
@@ -65,16 +76,20 @@ class Timing:
             if local.fold:
                 start += local.replace(fold=0).utcoffset() - local.utcoffset()
             start += timedelta(minutes=1)
+        candidates = []
         try:
-            iterator = croniter(self.cron, start, max_years_between_matches=8)
-            step = iterator.get_prev if previous else iterator.get_next
-            while True:
-                wall = step(datetime)
-                stamp = wall.replace(tzinfo=zone, fold=0).timestamp()
-                if datetime.fromtimestamp(stamp, zone).replace(tzinfo=None) != wall:
-                    continue
-                if (stamp <= instant) == previous:
-                    return stamp
+            for rule in _day_rules(self.cron):
+                iterator = croniter(rule, start, max_years_between_matches=8)
+                # Bounded iterators end without yielding if this rule cannot match.
+                steps = iterator.all_prev if previous else iterator.all_next
+                for wall in steps(datetime):
+                    stamp = wall.replace(tzinfo=zone, fold=0).timestamp()
+                    if datetime.fromtimestamp(stamp, zone).replace(tzinfo=None) != wall:
+                        continue
+                    if (stamp <= instant) == previous:
+                        candidates.append(stamp)
+                        break
+            return max(candidates) if previous else min(candidates)
         except CroniterError, ValueError, OverflowError, KeyError:
             raise invalid("Cron needs a valid, reachable date and time.") from None
 

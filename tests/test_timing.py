@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from toolframe_sdk import PluginError
@@ -7,7 +7,7 @@ from toolframe_scheduler.timing import Timing
 
 
 def utc(value):
-    return datetime.fromisoformat(value + "+00:00").timestamp()
+    return datetime.fromisoformat(value).replace(tzinfo=UTC).timestamp()
 
 
 @pytest.mark.parametrize(
@@ -90,4 +90,53 @@ def test_half_hour_fold_and_skip_grace_boundary():
 def test_reject_bad_schedules(values):
     with pytest.raises(PluginError) as raised:
         Timing(**values).first(utc("2026-01-01"))
+    assert raised.value.code == "scheduler_validation"
+
+
+def test_weekday_still_matches_when_selected_month_has_no_requested_day():
+    timing = Timing(
+        cron="0 0 31 2 1", timezone="UTC", misfire="catch_up", catch_up_limit=3
+    )
+    first = timing.first(utc("2026-02-01"))
+    assert first == utc("2026-02-02")
+    assert timing.first(first) == utc("2026-02-09")
+    assert timing.due(first, utc("2026-02-23")) == (
+        [utc("2026-02-09"), utc("2026-02-16"), utc("2026-02-23")],
+        utc("2027-02-01"),
+    )
+
+
+def test_day_union_keeps_both_branches_and_counts_a_shared_slot_once():
+    timing = Timing(
+        cron="0 0 2,12,31 2 1", timezone="UTC", misfire="catch_up", catch_up_limit=10
+    )
+    first = timing.first(utc("2026-02-01"))
+    assert timing.due(first, utc("2026-02-12")) == (
+        [utc("2026-02-02"), utc("2026-02-09"), utc("2026-02-12")],
+        utc("2026-02-16"),
+    )
+
+
+@pytest.mark.parametrize(
+    "expression,first,cutoff,next_slot",
+    [
+        ("30 2 8 3 0", "2026-03-01T07:30", "2026-03-08T07:30", "2026-03-15T06:30"),
+        ("30 1 1 11 0", "2026-11-01T05:30", "2026-11-01T06:30", "2026-11-08T06:30"),
+    ],
+)
+def test_both_day_fields_observe_dst_policy(expression, first, cutoff, next_slot):
+    timing = Timing(
+        cron=expression,
+        timezone="America/New_York",
+        misfire="catch_up",
+        catch_up_limit=4,
+    )
+    assert timing.first(utc(first) - 1) == utc(first)
+    assert timing.due(utc(first), utc(cutoff)) == ([utc(first)], utc(next_slot))
+
+
+@pytest.mark.parametrize("expression", ["0 0 31 2 *", "0 0 32 2 1", "0 0 31 2 8"])
+def test_invalid_day_syntax_or_no_reachable_branch(expression):
+    with pytest.raises(PluginError) as raised:
+        Timing(cron=expression, timezone="UTC").first(utc("2026-02-01"))
     assert raised.value.code == "scheduler_validation"
