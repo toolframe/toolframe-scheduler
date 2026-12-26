@@ -360,6 +360,7 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "croniter" },
+    { name = "jsonschema" },
     { name = "toolframe-sdk" },
     { name = "tzdata" },
 ]
@@ -376,6 +377,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "croniter", specifier = ">=6,<7" },
+    { name = "jsonschema", specifier = ">=4.23,<5" },
     { name = "toolframe-sdk", specifier = ">=0.4.3,<1" },
     { name = "tzdata", specifier = ">=2025.2" },
 ]

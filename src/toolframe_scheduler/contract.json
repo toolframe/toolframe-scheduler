@@ -1,0 +1,169 @@
+{
+  "service": "scheduler.schedules",
+  "version": 1,
+  "$defs": {
+    "key": {"type": "string", "maxLength": 64, "pattern": "^[a-z][a-z0-9-]{0,63}$"},
+    "id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "job_id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[0-9a-fA-F]+$"},
+    "detail": {"type": "string", "maxLength": 256},
+    "write_scope": {"type": "string", "minLength": 1, "maxLength": 128},
+    "delivery": {"enum": ["direct", "jobs"], "default": "direct"},
+    "misfire": {"enum": ["skip", "latest", "catch_up"], "default": "skip"},
+    "catch_up_limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 1},
+    "grace_seconds": {"type": "integer", "minimum": 0, "maximum": 3600, "default": 1},
+    "interval_seconds": {"type": "integer", "minimum": 1, "maximum": 31536000},
+    "cron": {"type": "string", "minLength": 1, "maxLength": 128},
+    "timezone": {"type": "string", "minLength": 1, "maxLength": 128},
+    "key_input": {
+      "type": "object",
+      "properties": {"key": {"$ref": "#/$defs/key"}},
+      "required": ["key"],
+      "additionalProperties": false
+    },
+    "schedule": {
+      "type": "object",
+      "properties": {
+        "source": {"$ref": "#/$defs/key"},
+        "key": {"$ref": "#/$defs/key"},
+        "interval_seconds": {"anyOf": [{"$ref": "#/$defs/interval_seconds"}, {"type": "null"}]},
+        "cron": {"anyOf": [{"$ref": "#/$defs/cron"}, {"type": "null"}]},
+        "timezone": {"anyOf": [{"$ref": "#/$defs/timezone"}, {"type": "null"}]},
+        "misfire": {"$ref": "#/$defs/misfire"},
+        "catch_up_limit": {"$ref": "#/$defs/catch_up_limit"},
+        "grace_seconds": {"$ref": "#/$defs/grace_seconds"},
+        "delivery": {"$ref": "#/$defs/delivery"},
+        "write_scope": {"anyOf": [{"$ref": "#/$defs/write_scope"}, {"type": "null"}]},
+        "paused": {"type": "boolean"},
+        "next_at": {"type": ["number", "null"]}
+      },
+      "required": ["source", "key", "interval_seconds", "cron", "timezone", "misfire", "catch_up_limit", "grace_seconds", "delivery", "write_scope", "paused", "next_at"],
+      "additionalProperties": false
+    },
+    "event_fields": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "source": {"$ref": "#/$defs/key"},
+        "key": {"$ref": "#/$defs/key"},
+        "kind": {"enum": ["scheduled", "manual"]},
+        "delivery": {"$ref": "#/$defs/delivery"},
+        "scheduled_at": {"type": "number"},
+        "triggered_at": {"type": "number"},
+        "status": {"enum": ["pending", "claimed", "succeeded", "failed", "unknown", "enqueued"]},
+        "lease_until": {"type": ["number", "null"]},
+        "job_id": {"anyOf": [{"$ref": "#/$defs/job_id"}, {"type": "null"}]},
+        "detail": {"anyOf": [{"$ref": "#/$defs/detail"}, {"type": "null"}]}
+      },
+      "required": ["id", "source", "key", "kind", "delivery", "scheduled_at", "triggered_at", "status", "lease_until", "job_id", "detail"]
+    },
+    "event": {"$ref": "#/$defs/event_fields", "unevaluatedProperties": false}
+  },
+  "methods": {
+    "register": {
+      "description": "Create a schedule or read the matching retained definition.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "interval_seconds": {"$ref": "#/$defs/interval_seconds"},
+          "cron": {"$ref": "#/$defs/cron"},
+          "timezone": {"$ref": "#/$defs/timezone"},
+          "misfire": {"$ref": "#/$defs/misfire"},
+          "catch_up_limit": {"$ref": "#/$defs/catch_up_limit"},
+          "grace_seconds": {"$ref": "#/$defs/grace_seconds"},
+          "write_scope": {"$ref": "#/$defs/write_scope"},
+          "delivery": {"$ref": "#/$defs/delivery"}
+        },
+        "required": ["key"],
+        "oneOf": [
+          {"required": ["interval_seconds"], "not": {"anyOf": [{"required": ["cron"]}, {"required": ["timezone"]}]}},
+          {"required": ["cron", "timezone"], "not": {"required": ["interval_seconds"]}}
+        ],
+        "additionalProperties": false
+      },
+      "output_schema": {"$ref": "#/$defs/schedule"}
+    },
+    "get": {
+      "description": "Read one owned schedule and its next slot.",
+      "read_only": true,
+      "input_schema": {"$ref": "#/$defs/key_input"},
+      "output_schema": {"$ref": "#/$defs/schedule"}
+    },
+    "pause": {
+      "description": "Suspend the generation of periodic events.",
+      "input_schema": {"$ref": "#/$defs/key_input"},
+      "output_schema": {"$ref": "#/$defs/schedule"}
+    },
+    "resume": {
+      "description": "Continue on the original grid after the pause.",
+      "input_schema": {"$ref": "#/$defs/key_input"},
+      "output_schema": {"$ref": "#/$defs/schedule"}
+    },
+    "trigger": {
+      "description": "Create one manual event without changing the next slot.",
+      "input_schema": {"$ref": "#/$defs/key_input"},
+      "output_schema": {"$ref": "#/$defs/event"}
+    },
+    "claim": {
+      "description": "Materialize due slots and lease one owned event.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "lease_seconds": {"type": "integer", "minimum": 1, "maximum": 3600, "default": 30}
+        },
+        "required": ["key"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "anyOf": [
+          {"type": "null"},
+          {
+            "$ref": "#/$defs/event_fields",
+            "properties": {"token": {"$ref": "#/$defs/id"}, "status": {"const": "claimed"}},
+            "required": ["token"],
+            "unevaluatedProperties": false
+          }
+        ]
+      }
+    },
+    "finish": {
+      "description": "Record the outcome of a live lease.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "event_id": {"$ref": "#/$defs/id"},
+          "token": {"$ref": "#/$defs/id"},
+          "status": {"enum": ["succeeded", "failed", "enqueued"]},
+          "job_id": {"$ref": "#/$defs/job_id"},
+          "detail": {"$ref": "#/$defs/detail"}
+        },
+        "required": ["event_id", "token", "status"],
+        "if": {"properties": {"status": {"const": "enqueued"}}},
+        "then": {"required": ["job_id"]},
+        "else": {"not": {"required": ["job_id"]}},
+        "additionalProperties": false
+      },
+      "output_schema": {"$ref": "#/$defs/event"}
+    },
+    "history": {
+      "description": "List the most recently created events for an owned key.",
+      "read_only": true,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {"$ref": "#/$defs/key"},
+          "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}
+        },
+        "required": ["key"],
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {"events": {"type": "array", "items": {"$ref": "#/$defs/event"}, "maxItems": 100}},
+        "required": ["events"],
+        "additionalProperties": false
+      }
+    }
+  }
+}
